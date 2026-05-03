@@ -12,6 +12,7 @@
         showTimestamps: true,
         searchQuery: '',
         matchCount: 0,
+        currentErrorIndex: -1,
         deploymentId: '{{ $application_deployment_queue->deployment_uuid ?? 'deployment' }}',
         makeFullscreen() {
             this.fullscreen = !this.fullscreen;
@@ -135,6 +136,41 @@
                 this.rafId = null;
             }
         },
+        getErrorLines() {
+            const logs = document.getElementById('logs');
+            if (!logs) return [];
+            const errorLines = [];
+            const lines = logs.querySelectorAll('[data-log-line]');
+            lines.forEach((line, index) => {
+                const textSpan = line.querySelector('[data-line-text]');
+                if (textSpan && textSpan.classList.contains('text-red-500')) {
+                    errorLines.push({ index, element: line });
+                }
+            });
+            return errorLines;
+        },
+        navigateToError(direction) {
+            const errorLines = this.getErrorLines();
+            if (errorLines.length === 0) return;
+
+            if (direction === 'first') {
+                this.currentErrorIndex = 0;
+            } else if (direction === 'last') {
+                this.currentErrorIndex = errorLines.length - 1;
+            } else if (direction === 'prev') {
+                this.currentErrorIndex = Math.max(0, this.currentErrorIndex - 1);
+            } else if (direction === 'next') {
+                this.currentErrorIndex = Math.min(errorLines.length - 1, this.currentErrorIndex + 1);
+            }
+
+            if (errorLines[this.currentErrorIndex]) {
+                errorLines[this.currentErrorIndex].element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        },
+        quickSearch(keyword) {
+            this.searchQuery = keyword;
+            this.applySearch();
+        },
         init() {
             // Watch search query changes
             this.$watch('searchQuery', () => {
@@ -168,6 +204,125 @@
     }" class="flex flex-1 min-h-0 flex-col overflow-hidden">
             <livewire:project.application.deployment-navbar
                 :application_deployment_queue="$application_deployment_queue" />
+
+            @if ($this->isFailed)
+                <div wire:key="failure-diagnosis-{{ $this->isFailureTypeFinal ? 'final' : 'analyzing' }}"
+                    class="mt-4 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-sm">
+                    <div class="flex flex-col gap-4">
+                        <div class="flex items-center justify-between flex-wrap gap-2">
+                            <div class="flex items-center gap-3">
+                                @if ($this->failureType)
+                                    <span @class([
+                                        'px-3 py-1 rounded-md text-sm font-medium inline-flex items-center gap-1',
+                                        $this->failureType->color(),
+                                        'animate-pulse' => !$this->isFailureTypeFinal && $this->failureType->value === \App\Enums\DeploymentFailureType::ANALYZING->value,
+                                    ])>
+                                        <span>{{ $this->failureType->icon() }}</span>
+                                        <span>{{ $this->failureType->label() }}</span>
+                                        @if (!$this->isFailureTypeFinal)
+                                            <span class="text-xs opacity-70 ml-1">
+                                                @if ($this->failureType->value === \App\Enums\DeploymentFailureType::ANALYZING->value)
+                                                    (分析中...)
+                                                @endif
+                                            </span>
+                                        @endif
+                                    </span>
+                                @else
+                                    <span class="px-3 py-1 rounded-md text-sm font-medium bg-gray-100 text-gray-800 dark:bg-gray-500/20 dark:text-gray-300">
+                                        ❓ 部署失败
+                                    </span>
+                                @endif
+                            </div>
+
+                            @if ($this->isFailureTypeFinal && count($this->errorLines) > 0)
+                                <div class="flex items-center gap-1">
+                                    <span class="text-xs text-gray-500 dark:text-gray-400">
+                                        检测到 {{ count($this->errorLines) }} 个错误行
+                                    </span>
+                                    <button x-on:click="navigateToError('first')" title="跳转到第一个错误"
+                                        class="p-1 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
+                                        </svg>
+                                    </button>
+                                    <button x-on:click="navigateToError('prev')" title="上一个错误"
+                                        class="p-1 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+                                        </svg>
+                                    </button>
+                                    <button x-on:click="navigateToError('next')" title="下一个错误"
+                                        class="p-1 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+                                        </svg>
+                                    </button>
+                                    <button x-on:click="navigateToError('last')" title="跳转到最后一个错误"
+                                        class="p-1 text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+                                        </svg>
+                                    </button>
+                                </div>
+                            @endif
+                        </div>
+
+                        @if ($this->suggestedActions)
+                            <div class="flex flex-col gap-3">
+                                <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-300">
+                                    {{ $this->suggestedActions['title'] }}：
+                                </h3>
+                                <ul class="list-disc list-inside text-sm text-gray-600 dark:text-gray-400 space-y-1">
+                                    @foreach ($this->suggestedActions['actions'] as $action)
+                                        <li>{{ $action }}</li>
+                                    @endforeach
+                                </ul>
+
+                                @if (!empty($this->suggestedActions['quickLinks']))
+                                    <div class="flex flex-wrap gap-2 pt-2">
+                                        @foreach ($this->suggestedActions['quickLinks'] as $link)
+                                            <span class="px-3 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-700 dark:text-gray-300">
+                                                {{ $link['label'] }}
+                                            </span>
+                                        @endforeach
+                                    </div>
+                                @endif
+                            </div>
+                        @endif
+
+                        @if ($this->isFailureTypeFinal || $this->failureType?->value === \App\Enums\DeploymentFailureType::UNKNOWN->value)
+                            <div class="flex flex-wrap gap-2">
+                                <span class="text-xs text-gray-500 dark:text-gray-400 self-center mr-2">快速搜索：</span>
+                                <button x-on:click="quickSearch('error')"
+                                    class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
+                                    error
+                                </button>
+                                <button x-on:click="quickSearch('failed')"
+                                    class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
+                                    failed
+                                </button>
+                                <button x-on:click="quickSearch('timeout')"
+                                    class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
+                                    timeout
+                                </button>
+                                <button x-on:click="quickSearch('permission')"
+                                    class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
+                                    permission
+                                </button>
+                                <button x-on:click="quickSearch('connection')"
+                                    class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
+                                    connection
+                                </button>
+                                <button x-on:click="quickSearch('env')"
+                                    class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
+                                    env
+                                </button>
+                            </div>
+                        @endif
+                    </div>
+                </div>
+            @endif
+
             <div id="screen" :class="fullscreen ? 'fullscreen flex flex-col' : 'mt-4 flex flex-1 min-h-0 flex-col overflow-hidden'">
                 <div @if ($isKeepAliveOn) wire:poll.2000ms="polling" @endif
                     class="flex min-h-0 flex-col w-full overflow-hidden bg-white dark:text-white dark:bg-coolgray-100 dark:border-coolgray-300"

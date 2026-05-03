@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Project\Application\Deployment;
 
+use App\Enums\ApplicationDeploymentStatus;
+use App\Enums\DeploymentFailureType;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use Livewire\Component;
@@ -23,6 +25,14 @@ class Show extends Component
     public bool $fullscreen = false;
 
     private bool $deploymentFinishedDispatched = false;
+
+    private ?DeploymentFailureType $cachedFailureType = null;
+
+    private bool $isFailureTypeFinal = false;
+
+    private ?array $cachedSuggestedActions = null;
+
+    private ?array $cachedErrorLines = null;
 
     public function getListeners()
     {
@@ -96,7 +106,6 @@ class Show extends Component
         $this->horizon_job_status = $this->application_deployment_queue->getHorizonJobStatus();
         $this->isKeepAliveOn();
 
-        // Dispatch event when deployment finishes to stop auto-scroll (only once)
         if (! $this->isKeepAliveOn && ! $this->deploymentFinishedDispatched) {
             $this->deploymentFinishedDispatched = true;
             $this->dispatch('deploymentFinished');
@@ -106,6 +115,78 @@ class Show extends Component
     public function getLogLinesProperty()
     {
         return decode_remote_command_output($this->application_deployment_queue);
+    }
+
+    public function getIsFailedProperty(): bool
+    {
+        return $this->application_deployment_queue->status === ApplicationDeploymentStatus::FAILED->value;
+    }
+
+    public function getFailureTypeProperty(): ?DeploymentFailureType
+    {
+        if (! $this->isFailed) {
+            return null;
+        }
+
+        if ($this->isFailureTypeFinal && $this->cachedFailureType !== null) {
+            return $this->cachedFailureType;
+        }
+
+        $failureType = $this->application_deployment_queue->failureType();
+
+        if ($failureType !== null) {
+            $this->cachedFailureType = $failureType;
+
+            if ($failureType->isFinal()) {
+                $this->isFailureTypeFinal = true;
+            }
+        }
+
+        return $failureType;
+    }
+
+    public function getIsFailureTypeFinalProperty(): bool
+    {
+        return $this->isFailureTypeFinal;
+    }
+
+    public function getSuggestedActionsProperty(): ?array
+    {
+        if (! $this->isFailed) {
+            return null;
+        }
+
+        if ($this->isFailureTypeFinal && $this->cachedSuggestedActions !== null) {
+            return $this->cachedSuggestedActions;
+        }
+
+        $failureType = $this->failureType;
+        if ($failureType === null) {
+            return null;
+        }
+
+        $actions = $failureType->suggestedActions();
+
+        if ($this->isFailureTypeFinal) {
+            $this->cachedSuggestedActions = $actions;
+        }
+
+        return $actions;
+    }
+
+    public function getErrorLinesProperty(): array
+    {
+        if ($this->isFailureTypeFinal && $this->cachedErrorLines !== null) {
+            return $this->cachedErrorLines;
+        }
+
+        $errorLines = $this->application_deployment_queue->errorLines();
+
+        if ($this->isFailureTypeFinal) {
+            $this->cachedErrorLines = $errorLines;
+        }
+
+        return $errorLines;
     }
 
     public function copyLogs(): string
