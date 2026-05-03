@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\ApplicationDeploymentStatus;
+use App\Enums\DeploymentFailureType;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -191,5 +193,60 @@ class ApplicationDeploymentQueue extends Model
             // Save without triggering events to prevent potential race conditions
             $this->saveQuietly();
         });
+    }
+
+    public function isFailed(): bool
+    {
+        return $this->status === ApplicationDeploymentStatus::FAILED->value;
+    }
+
+    public function failureType(): ?DeploymentFailureType
+    {
+        if (! $this->isFailed()) {
+            return null;
+        }
+
+        $logContent = $this->getLogContentForAnalysis();
+
+        return DeploymentFailureType::analyzeFromLogs($logContent);
+    }
+
+    public function suggestedActions(): ?array
+    {
+        $failureType = $this->failureType();
+        if (! $failureType) {
+            return null;
+        }
+
+        return $failureType->suggestedActions();
+    }
+
+    public function errorLines(): array
+    {
+        $logLines = decode_remote_command_output($this);
+
+        return DeploymentFailureType::findErrorLines($logLines->all());
+    }
+
+    public function getLogContentForAnalysis(): string
+    {
+        if (! $this->logs) {
+            return '';
+        }
+
+        try {
+            $logEntries = json_decode($this->logs, associative: true, flags: JSON_THROW_ON_ERROR);
+            if (! is_array($logEntries)) {
+                return '';
+            }
+
+            return collect($logEntries)
+                ->filter(fn ($entry) => ! ($entry['hidden'] ?? false))
+                ->pluck('output')
+                ->filter()
+                ->implode("\n");
+        } catch (\Throwable $e) {
+            return '';
+        }
     }
 }

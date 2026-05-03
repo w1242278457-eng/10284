@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Project\Application\Deployment;
 
+use App\Enums\ApplicationDeploymentStatus;
+use App\Enums\DeploymentFailureType;
 use App\Models\Application;
 use App\Models\ApplicationDeploymentQueue;
 use Livewire\Component;
@@ -106,6 +108,34 @@ class Show extends Component
     public function getLogLinesProperty()
     {
         return decode_remote_command_output($this->application_deployment_queue);
+    }
+
+    public function getIsFailedProperty(): bool
+    {
+        return $this->application_deployment_queue->status === ApplicationDeploymentStatus::FAILED->value;
+    }
+
+    public function getFailureTypeProperty(): ?DeploymentFailureType
+    {
+        if (! $this->isFailed) {
+            return null;
+        }
+
+        return $this->application_deployment_queue->failureType();
+    }
+
+    public function getSuggestedActionsProperty(): ?array
+    {
+        if (! $this->isFailed) {
+            return null;
+        }
+
+        return $this->application_deployment_queue->suggestedActions();
+    }
+
+    public function getErrorLinesProperty(): array
+    {
+        return $this->application_deployment_queue->errorLines();
     }
 
     public function copyLogs(): string
