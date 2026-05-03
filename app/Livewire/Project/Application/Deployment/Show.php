@@ -26,6 +26,14 @@ class Show extends Component
 
     private bool $deploymentFinishedDispatched = false;
 
+    private ?DeploymentFailureType $cachedFailureType = null;
+
+    private bool $isFailureTypeFinal = false;
+
+    private ?array $cachedSuggestedActions = null;
+
+    private ?array $cachedErrorLines = null;
+
     public function getListeners()
     {
         return [
@@ -98,7 +106,6 @@ class Show extends Component
         $this->horizon_job_status = $this->application_deployment_queue->getHorizonJobStatus();
         $this->isKeepAliveOn();
 
-        // Dispatch event when deployment finishes to stop auto-scroll (only once)
         if (! $this->isKeepAliveOn && ! $this->deploymentFinishedDispatched) {
             $this->deploymentFinishedDispatched = true;
             $this->dispatch('deploymentFinished');
@@ -121,7 +128,26 @@ class Show extends Component
             return null;
         }
 
-        return $this->application_deployment_queue->failureType();
+        if ($this->isFailureTypeFinal && $this->cachedFailureType !== null) {
+            return $this->cachedFailureType;
+        }
+
+        $failureType = $this->application_deployment_queue->failureType();
+
+        if ($failureType !== null) {
+            $this->cachedFailureType = $failureType;
+
+            if ($failureType->isFinal()) {
+                $this->isFailureTypeFinal = true;
+            }
+        }
+
+        return $failureType;
+    }
+
+    public function getIsFailureTypeFinalProperty(): bool
+    {
+        return $this->isFailureTypeFinal;
     }
 
     public function getSuggestedActionsProperty(): ?array
@@ -130,12 +156,37 @@ class Show extends Component
             return null;
         }
 
-        return $this->application_deployment_queue->suggestedActions();
+        if ($this->isFailureTypeFinal && $this->cachedSuggestedActions !== null) {
+            return $this->cachedSuggestedActions;
+        }
+
+        $failureType = $this->failureType;
+        if ($failureType === null) {
+            return null;
+        }
+
+        $actions = $failureType->suggestedActions();
+
+        if ($this->isFailureTypeFinal) {
+            $this->cachedSuggestedActions = $actions;
+        }
+
+        return $actions;
     }
 
     public function getErrorLinesProperty(): array
     {
-        return $this->application_deployment_queue->errorLines();
+        if ($this->isFailureTypeFinal && $this->cachedErrorLines !== null) {
+            return $this->cachedErrorLines;
+        }
+
+        $errorLines = $this->application_deployment_queue->errorLines();
+
+        if ($this->isFailureTypeFinal) {
+            $this->cachedErrorLines = $errorLines;
+        }
+
+        return $errorLines;
     }
 
     public function copyLogs(): string

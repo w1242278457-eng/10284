@@ -206,13 +206,26 @@
                 :application_deployment_queue="$application_deployment_queue" />
 
             @if ($this->isFailed)
-                <div class="mt-4 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-sm">
+                <div wire:key="failure-diagnosis-{{ $this->isFailureTypeFinal ? 'final' : 'analyzing' }}"
+                    class="mt-4 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-sm">
                     <div class="flex flex-col gap-4">
                         <div class="flex items-center justify-between flex-wrap gap-2">
                             <div class="flex items-center gap-3">
                                 @if ($this->failureType)
-                                    <span class="px-3 py-1 rounded-md text-sm font-medium {{ $this->failureType->color() }}">
-                                        {{ $this->failureType->icon() }} {{ $this->failureType->label() }}
+                                    <span @class([
+                                        'px-3 py-1 rounded-md text-sm font-medium inline-flex items-center gap-1',
+                                        $this->failureType->color(),
+                                        'animate-pulse' => !$this->isFailureTypeFinal && $this->failureType->value === \App\Enums\DeploymentFailureType::ANALYZING->value,
+                                    ])>
+                                        <span>{{ $this->failureType->icon() }}</span>
+                                        <span>{{ $this->failureType->label() }}</span>
+                                        @if (!$this->isFailureTypeFinal)
+                                            <span class="text-xs opacity-70 ml-1">
+                                                @if ($this->failureType->value === \App\Enums\DeploymentFailureType::ANALYZING->value)
+                                                    (分析中...)
+                                                @endif
+                                            </span>
+                                        @endif
                                     </span>
                                 @else
                                     <span class="px-3 py-1 rounded-md text-sm font-medium bg-gray-100 text-gray-800 dark:bg-gray-500/20 dark:text-gray-300">
@@ -221,7 +234,7 @@
                                 @endif
                             </div>
 
-                            @if (count($this->errorLines) > 0)
+                            @if ($this->isFailureTypeFinal && count($this->errorLines) > 0)
                                 <div class="flex items-center gap-1">
                                     <span class="text-xs text-gray-500 dark:text-gray-400">
                                         检测到 {{ count($this->errorLines) }} 个错误行
@@ -257,43 +270,55 @@
                         @if ($this->suggestedActions)
                             <div class="flex flex-col gap-3">
                                 <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-300">
-                                    建议检查项：
+                                    {{ $this->suggestedActions['title'] }}：
                                 </h3>
                                 <ul class="list-disc list-inside text-sm text-gray-600 dark:text-gray-400 space-y-1">
                                     @foreach ($this->suggestedActions['actions'] as $action)
                                         <li>{{ $action }}</li>
                                     @endforeach
                                 </ul>
+
+                                @if (!empty($this->suggestedActions['quickLinks']))
+                                    <div class="flex flex-wrap gap-2 pt-2">
+                                        @foreach ($this->suggestedActions['quickLinks'] as $link)
+                                            <span class="px-3 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-700 dark:text-gray-300">
+                                                {{ $link['label'] }}
+                                            </span>
+                                        @endforeach
+                                    </div>
+                                @endif
                             </div>
                         @endif
 
-                        <div class="flex flex-wrap gap-2">
-                            <span class="text-xs text-gray-500 dark:text-gray-400 self-center mr-2">快速搜索：</span>
-                            <button x-on:click="quickSearch('error')"
-                                class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
-                                error
-                            </button>
-                            <button x-on:click="quickSearch('failed')"
-                                class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
-                                failed
-                            </button>
-                            <button x-on:click="quickSearch('timeout')"
-                                class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
-                                timeout
-                            </button>
-                            <button x-on:click="quickSearch('permission')"
-                                class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
-                                permission
-                            </button>
-                            <button x-on:click="quickSearch('connection')"
-                                class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
-                                connection
-                            </button>
-                            <button x-on:click="quickSearch('env')"
-                                class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
-                                env
-                            </button>
-                        </div>
+                        @if ($this->isFailureTypeFinal || $this->failureType?->value === \App\Enums\DeploymentFailureType::UNKNOWN->value)
+                            <div class="flex flex-wrap gap-2">
+                                <span class="text-xs text-gray-500 dark:text-gray-400 self-center mr-2">快速搜索：</span>
+                                <button x-on:click="quickSearch('error')"
+                                    class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
+                                    error
+                                </button>
+                                <button x-on:click="quickSearch('failed')"
+                                    class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
+                                    failed
+                                </button>
+                                <button x-on:click="quickSearch('timeout')"
+                                    class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
+                                    timeout
+                                </button>
+                                <button x-on:click="quickSearch('permission')"
+                                    class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
+                                    permission
+                                </button>
+                                <button x-on:click="quickSearch('connection')"
+                                    class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
+                                    connection
+                                </button>
+                                <button x-on:click="quickSearch('env')"
+                                    class="px-2 py-1 text-xs rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400">
+                                    env
+                                </button>
+                            </div>
+                        @endif
                     </div>
                 </div>
             @endif

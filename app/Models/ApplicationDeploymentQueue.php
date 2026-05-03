@@ -200,13 +200,49 @@ class ApplicationDeploymentQueue extends Model
         return $this->status === ApplicationDeploymentStatus::FAILED->value;
     }
 
+    public function isDeploymentFinished(): bool
+    {
+        if (! $this->isFailed()) {
+            return false;
+        }
+
+        return ! is_null($this->finished_at);
+    }
+
+    public function hasLogs(): bool
+    {
+        if (! $this->logs) {
+            return false;
+        }
+
+        try {
+            $logEntries = json_decode($this->logs, associative: true, flags: JSON_THROW_ON_ERROR);
+
+            return is_array($logEntries) && count($logEntries) > 0;
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
     public function failureType(): ?DeploymentFailureType
     {
         if (! $this->isFailed()) {
             return null;
         }
 
+        if (! $this->isDeploymentFinished()) {
+            return DeploymentFailureType::ANALYZING;
+        }
+
+        if (! $this->hasLogs()) {
+            return DeploymentFailureType::NO_LOGS;
+        }
+
         $logContent = $this->getLogContentForAnalysis();
+
+        if (empty(trim($logContent))) {
+            return DeploymentFailureType::NO_LOGS;
+        }
 
         return DeploymentFailureType::analyzeFromLogs($logContent);
     }
@@ -223,6 +259,10 @@ class ApplicationDeploymentQueue extends Model
 
     public function errorLines(): array
     {
+        if (! $this->hasLogs()) {
+            return [];
+        }
+
         $logLines = decode_remote_command_output($this);
 
         return DeploymentFailureType::findErrorLines($logLines->all());

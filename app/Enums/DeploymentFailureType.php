@@ -14,6 +14,8 @@ enum DeploymentFailureType: string
     case CONFIGURATION_ERROR = 'configuration_error';
     case TIMEOUT_ERROR = 'timeout_error';
     case UNKNOWN = 'unknown';
+    case ANALYZING = 'analyzing';
+    case NO_LOGS = 'no_logs';
 
     public function label(): string
     {
@@ -27,7 +29,9 @@ enum DeploymentFailureType: string
             self::RESOURCE_EXHAUSTED => '资源不足',
             self::CONFIGURATION_ERROR => '配置错误',
             self::TIMEOUT_ERROR => '操作超时',
-            self::UNKNOWN => '未知错误',
+            self::UNKNOWN => '无法识别具体原因',
+            self::ANALYZING => '正在分析失败原因...',
+            self::NO_LOGS => '暂无日志信息',
         };
     }
 
@@ -44,6 +48,8 @@ enum DeploymentFailureType: string
             self::CONFIGURATION_ERROR => '📋',
             self::TIMEOUT_ERROR => '⏱️',
             self::UNKNOWN => '❓',
+            self::ANALYZING => '⏳',
+            self::NO_LOGS => '📭',
         };
     }
 
@@ -60,6 +66,17 @@ enum DeploymentFailureType: string
             self::CONFIGURATION_ERROR => 'bg-cyan-100 text-cyan-800 dark:bg-cyan-500/20 dark:text-cyan-300',
             self::TIMEOUT_ERROR => 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300',
             self::UNKNOWN => 'bg-gray-100 text-gray-800 dark:bg-gray-500/20 dark:text-gray-300',
+            self::ANALYZING => 'bg-blue-100 text-blue-800 dark:bg-blue-500/20 dark:text-blue-300',
+            self::NO_LOGS => 'bg-gray-100 text-gray-600 dark:bg-gray-500/20 dark:text-gray-400',
+        };
+    }
+
+    public function isFinal(): bool
+    {
+        return match ($this) {
+            self::ANALYZING,
+            self::NO_LOGS => false,
+            default => true,
         };
     }
 
@@ -203,6 +220,28 @@ enum DeploymentFailureType: string
                     ['label' => '重新部署', 'action' => 'redeploy'],
                 ],
             ],
+            self::ANALYZING => [
+                'type' => 'analyzing',
+                'title' => '正在收集日志信息',
+                'actions' => [
+                    '等待日志完全加载',
+                    '如果持续显示此状态，请刷新页面',
+                ],
+                'quickLinks' => [],
+            ],
+            self::NO_LOGS => [
+                'type' => 'no_logs',
+                'title' => '暂无日志信息',
+                'actions' => [
+                    '部署可能在日志记录开始前已失败',
+                    '检查服务器连接状态',
+                    '尝试重新部署',
+                ],
+                'quickLinks' => [
+                    ['label' => '检查服务器状态', 'action' => 'checkServer'],
+                    ['label' => '重新部署', 'action' => 'redeploy'],
+                ],
+            ],
         };
     }
 
@@ -222,6 +261,23 @@ enum DeploymentFailureType: string
                     '/buildkit.*error/i',
                     '/could not build/i',
                     '/buildx.*error/i',
+                    '/npm.*err/i',
+                    '/yarn.*error/i',
+                    '/npm.*install.*failed/i',
+                    '/composer.*install.*failed/i',
+                    '/pip.*install.*failed/i',
+                    '/module not found/i',
+                    '/cannot find module/i',
+                    '/failed to compile/i',
+                    '/build.*failed/i',
+                    '/exit code 1/i',
+                    '/non-zero exit/i',
+                    '/gcc.*error/i',
+                    '/make.*error/i',
+                    '/go build.*failed/i',
+                    '/cargo build.*failed/i',
+                    '/bundler.*error/i',
+                    '/gem install.*failed/i',
                 ],
                 'priority' => 80,
             ],
@@ -239,6 +295,11 @@ enum DeploymentFailureType: string
                     '/cannot.*pull/i',
                     '/pull access denied/i',
                     '/registry.*error/i',
+                    '/denied.*access to.*repository/i',
+                    '/unauthorized.*authentication/i',
+                    '/image.*pull.*backoff/i',
+                    '/errimagepull/i',
+                    '/errimageneverpull/i',
                 ],
                 'priority' => 85,
             ],
@@ -254,6 +315,16 @@ enum DeploymentFailureType: string
                     '/env.*error/i',
                     '/cannot find.*env/i',
                     '/environment.*error/i',
+                    '/process\.env\.[a-z_]+.*not.*defined/i',
+                    '/referenceerror.*process\.env/i',
+                    '/keyerror.*os\.environ/i',
+                    '/required.*environment/i',
+                    '/env.*variable.*missing/i',
+                    '/not.*found.*environment/i',
+                    '/process\.env\..*is (undefined|not defined)/i',
+                    '/environment.*not.*configured/i',
+                    '/missing.*secret/i',
+                    '/env.*undefined/i',
                 ],
                 'priority' => 75,
             ],
@@ -271,6 +342,18 @@ enum DeploymentFailureType: string
                     '/server.*unreachable/i',
                     '/ssh.*timeout/i',
                     '/ssh.*refused/i',
+                    '/ssh_exchange_identification/i',
+                    '/host key verification failed/i',
+                    '/permission denied.*publickey/i',
+                    '/permission denied.*password/i',
+                    '/connection closed by remote host/i',
+                    '/could not resolve hostname/i',
+                    '/kex_exchange_identification/i',
+                    '/ssh.*authentication.*failed/i',
+                    '/error.*connecting.*server/i',
+                    '/failed.*ssh.*connection/i',
+                    '/unable to connect.*ssh/i',
+                    '/ssh.*connection.*error/i',
                 ],
                 'priority' => 90,
             ],
@@ -285,6 +368,11 @@ enum DeploymentFailureType: string
                     '/curl.*error/i',
                     '/wget.*error/i',
                     '/unreachable/i',
+                    '/getaddrinfo.*failed/i',
+                    '/name or service not known/i',
+                    '/temporary failure in name resolution/i',
+                    '/cannot.*resolve/i',
+                    '/resolv.*error/i',
                 ],
                 'priority' => 70,
             ],
@@ -298,6 +386,10 @@ enum DeploymentFailureType: string
                     '/cannot write/i',
                     '/read-only.*filesystem/i',
                     '/sudo.*error/i',
+                    '/eacces/i',
+                    '/operation not permitted/i',
+                    '/chmod.*error/i',
+                    '/chown.*error/i',
                 ],
                 'priority' => 80,
             ],
@@ -311,6 +403,12 @@ enum DeploymentFailureType: string
                     '/too many.*open/i',
                     '/cpu.*limit/i',
                     '/no.*space/i',
+                    '/enospc/i',
+                    '/nomem/i',
+                    '/resource temporarily unavailable/i',
+                    '/fork.*cannot allocate memory/i',
+                    '/docker.*no space/i',
+                    '/no space left on device/i',
                 ],
                 'priority' => 85,
             ],
@@ -324,6 +422,12 @@ enum DeploymentFailureType: string
                     '/validation.*failed/i',
                     '/invalid.*port/i',
                     '/invalid.*url/i',
+                    '/yaml.*error/i',
+                    '/json.*parse.*error/i',
+                    '/toml.*error/i',
+                    '/malformed.*config/i',
+                    '/unexpected token/i',
+                    '/expected.*but found/i',
                 ],
                 'priority' => 65,
             ],
@@ -336,6 +440,13 @@ enum DeploymentFailureType: string
                     '/context deadline/i',
                     '/build.*timeout/i',
                     '/took too long/i',
+                    '/execution time.*exceeded/i',
+                    '/max execution time/i',
+                    '/read.*timeout/i',
+                    '/connect.*timeout/i',
+                    '/request.*timeout/i',
+                    '/408.*timeout/i',
+                    '/504.*gateway.*timeout/i',
                 ],
                 'priority' => 75,
             ],
@@ -359,6 +470,12 @@ enum DeploymentFailureType: string
             'not found',
             'missing',
             'invalid',
+            'npm ERR',
+            'Traceback',
+            'stack trace',
+            'Stack trace',
+            'throw',
+            'threw',
         ];
     }
 
